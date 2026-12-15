@@ -39,6 +39,10 @@ Found a security problem? Open an issue, or contact the maintainer through their
 
 Windows 10 22H2 and Windows 11 24H2, in virtual machines. The Windows Update install path has not been run against real pending updates yet.
 
+## Code signing
+
+See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). Releases are built by GitHub Actions from this repository.
+
 ## Privacy
 
 PatchSmith collects no personal data and sends nothing to the maintainer. Details: [mrdee.in/privacy](https://mrdee.in/privacy/).
