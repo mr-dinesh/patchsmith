@@ -1,0 +1,77 @@
+name: Build installer
+
+# Builds the installer from the public source. Runs on pull requests (as a check),
+# on version tags, and on demand. Signing is added later with SignPath.
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      # Actions are pinned to full commit hashes, so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scripts must parse
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem src -Filter *.ps1) {
+            $e = $null; $t = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e.Count -gt 0) {
+              $bad++
+              foreach ($x in $e) { Write-Host "::error file=$($f.Name),line=$($x.Extent.StartLineNumber)::$($x.Message)" }
+            }
+          }
+          if ($bad -gt 0) { exit 1 }
+          Write-Host 'All scripts parse.'
+
+      - name: Version numbers agree
+        shell: powershell
+        run: |
+          $iss = (Select-String -Path PatchSmith.iss -Pattern '^#define AppVersion "(.+)"').Matches[0].Groups[1].Value
+          $eng = (Select-String -Path src\PatchSmith.ps1 -Pattern '^.script:Version = .(.+).$').Matches[0].Groups[1].Value
+          Write-Host "Installer $iss, engine $eng"
+          if ($iss -ne $eng) { Write-Host "::error::Installer and engine versions differ."; exit 1 }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$iss") {
+            Write-Host "::error::Tag $env:GITHUB_REF_NAME does not match version $iss."; exit 1
+          }
+          "VERSION=$iss" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install Inno Setup
+        shell: powershell
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: powershell
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" PatchSmith.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Checksum
+        shell: powershell
+        run: |
+          Set-Location Output
+          $h = (Get-FileHash "PatchSmith-Setup-$env:VERSION.exe" -Algorithm SHA256).Hash.ToLower()
+          "$h  PatchSmith-Setup-$env:VERSION.exe" | Out-File SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PatchSmith-Setup
+          path: |
+            Output/PatchSmith-Setup-*.exe
+            Output/SHA256SUMS.txt
+          if-no-files-found: error
+
+      # After SignPath Foundation approves the project, signing is added here:
+      # upload the artifact above, then call the SignPath GitHub action to sign it.
