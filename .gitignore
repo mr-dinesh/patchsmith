@@ -1,0 +1,7 @@
+# build output; releases carry the installer
+dist/
+Output/
+# icon concepts that were not chosen
+assets/patchsmith-a*
+assets/patchsmith-b*
+assets/*-small.png
